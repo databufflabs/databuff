@@ -15,7 +15,7 @@ services:
     command:
       - |
         sed -i 's/-Xmx8192m/-Xmx512m/g' /opt/apache-doris/fe/conf/fe.conf
-        sed -i 's/-Xms8192m/-Xms512m/g' /opt/apache-doris/fe/conf/fe.conf
+        sed -i 's/-Xms8192m/-Xms256m/g' /opt/apache-doris/fe/conf/fe.conf
         grep -q -- '-XX:-UseContainerSupport' /opt/apache-doris/fe/conf/fe.conf \
           || sed -i 's/^JAVA_OPTS_FOR_JDK_17="/JAVA_OPTS_FOR_JDK_17="-XX:-UseContainerSupport /' /opt/apache-doris/fe/conf/fe.conf
         exec bash init_fe.sh
@@ -47,6 +47,11 @@ services:
     command:
       - |
         sed -i 's/-Xmx2048m/-Xmx512m/g' /opt/apache-doris/be/conf/be.conf
+        # Keep the local worker pools proportional to a small Docker VM.
+        sed -i -E '/^[[:space:]]*(brpc_arrow_flight_work_pool_threads|brpc_light_work_pool_threads|brpc_heavy_work_pool_threads|webserver_num_workers)[[:space:]]*=/d' /opt/apache-doris/be/conf/be.conf
+        printf '%s\n' 'brpc_arrow_flight_work_pool_threads = 32' \
+          'brpc_light_work_pool_threads = 16' 'brpc_heavy_work_pool_threads = 16' \
+          'webserver_num_workers = 16' >> /opt/apache-doris/be/conf/be.conf
         exec bash entry_point.sh
     depends_on:
       ai-apm-doris-fe:
@@ -54,7 +59,7 @@ services:
     volumes:
       - ./data/be-storage:/opt/apache-doris/be/storage
     ports:
-      - "8040:8040"
+      - "${DATABUFF_DORIS_BE_HTTP_PORT:-8040}:8040"
     networks:
       apm:
         ipv4_address: 172.20.80.5
@@ -107,7 +112,7 @@ services:
     entrypoint: ["/bin/sh", "/app/start.sh"]
     environment:
       TZ: Asia/Shanghai
-      JAVA_TOOL_OPTIONS: -Xms128m -Xmx300m -Duser.timezone=Asia/Shanghai
+      JAVA_TOOL_OPTIONS: -Xms64m -Xmx300m -Duser.timezone=Asia/Shanghai
       DORIS_FE_HOST: ai-apm-doris-fe
       DORIS_BE_HTTP_HOST: ai-apm-doris-be
     volumes:

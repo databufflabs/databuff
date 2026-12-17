@@ -1,0 +1,7 @@
+# metric_service_http_connection_pool_get
+
+查询前须已具备本 Skill 的公共窗口和指标参数规则；tags 用于 wheres/groupBy，fields 用于聚合，字段大小写原样保留。
+
+- `metric_service_http_connection_pool_get`
+  - tags: `httpConnectionPoolName`, `service`, `service_id`, `service_instance`
+  - fields: `waitTime`, `count`

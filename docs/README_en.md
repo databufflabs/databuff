@@ -51,6 +51,7 @@ Online docs: [databuff.ai/docs](https://databuff.ai/docs/en/)
 
 - [Docker Operations](运维参考/Docker运维_en.md)
 - [Kubernetes Operations](运维参考/K8s运维_en.md)
+- [Nginx Reverse Proxy for the Web Console](运维参考/Nginx反代控制台_en.md)
 - [Parameter Configuration](运维参考/参数配置_en.md)
 - [Performance Tuning and Capacity](运维参考/性能优化_en.md)
 - [Platform Self-Monitoring and Self-Troubleshooting](运维参考/平台自监控与自排障_en.md)

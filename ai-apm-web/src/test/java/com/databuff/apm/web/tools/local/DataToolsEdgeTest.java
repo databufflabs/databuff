@@ -317,7 +317,6 @@ class DataToolsEdgeTest {
     @Test
     @SuppressWarnings("unchecked")
     void appliesDirectionFiltersToTraceCondition() {
-        when(servicePortalService.callGraphStats(anyMap())).thenReturn(Map.of());
         when(tracePortalService.callSpans(anyMap())).thenReturn(Map.of("data", List.of()));
 
         dataTools.queryTraceListByCondition(null, null, null, null, "in", FROM_TIME, TO_TIME, 5);
@@ -325,7 +324,7 @@ class DataToolsEdgeTest {
         dataTools.queryTraceListByCondition(null, null, null, null, "bogus", FROM_TIME, TO_TIME, 5);
 
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(servicePortalService, times(3)).callGraphStats(captor.capture());
+        verify(tracePortalService, times(3)).callSpans(captor.capture());
         assertThat(captor.getAllValues().get(0)).containsEntry("isIn", 1);
         assertThat(captor.getAllValues().get(1)).containsEntry("isIn", 1).containsEntry("isOut", 1);
         assertThat(captor.getAllValues().get(2)).doesNotContainKey("isIn").doesNotContainKey("isOut");

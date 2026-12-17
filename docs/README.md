@@ -51,6 +51,7 @@ curl -fsSL https://databuff.ai/databuff/ai-apm-install.sh | bash
 
 - [Docker 运维](运维参考/Docker运维.md)
 - [Kubernetes 运维](运维参考/K8s运维.md)
+- [Nginx 反代控制台](运维参考/Nginx反代控制台.md)
 - [参数配置](运维参考/参数配置.md)
 - [性能优化与容量规划](运维参考/性能优化.md)
 - [平台自监控与自排障](运维参考/平台自监控与自排障.md)

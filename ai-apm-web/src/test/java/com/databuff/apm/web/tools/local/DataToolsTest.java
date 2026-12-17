@@ -212,15 +212,16 @@ class DataToolsTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void queriesTraceListWithMetricStatsAndTraceRows() {
-        when(servicePortalService.callGraphStats(anyMap())).thenReturn(Map.of("callCnts", Map.of("k", 1)));
+    void queriesTraceRowsWithoutUnrequestedMetricTimeSeries() {
+        when(servicePortalService.callGraphStats(anyMap())).thenThrow(new IllegalStateException("unrelated metrics unavailable"));
         when(tracePortalService.callSpans(anyMap())).thenReturn(Map.of("data", List.of(Map.of("trace_id", "t1"))));
 
         String output = dataTools.queryTraceListByCondition(
                 "order", "pay", "service.http", "/pay", "out", FROM_TIME, TO_TIME, 5);
 
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
-        verify(servicePortalService).callGraphStats(captor.capture());
+        verify(tracePortalService).callSpans(captor.capture());
+        org.mockito.Mockito.verify(servicePortalService, org.mockito.Mockito.never()).callGraphStats(anyMap());
         assertThat(captor.getValue())
                 .containsEntry("fromTime", FROM_TIME)
                 .containsEntry("toTime", TO_TIME)
@@ -230,7 +231,7 @@ class DataToolsTest {
         ArgumentCaptor<Map<String, Object>> traceCaptor = ArgumentCaptor.forClass(Map.class);
         verify(tracePortalService).callSpans(traceCaptor.capture());
         assertThat(traceCaptor.getValue()).containsEntry("includeTotal", false);
-        assertThat(output).contains("\"metricStats\"").contains("\"trace_id\":\"t1\"");
+        assertThat(output).doesNotContain("\"metricStats\"").contains("\"trace_id\":\"t1\"");
     }
 
     @Test
