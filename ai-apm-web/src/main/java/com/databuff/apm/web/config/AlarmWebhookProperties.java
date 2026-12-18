@@ -23,6 +23,7 @@ public class AlarmWebhookProperties {
     private static final int DEFAULT_RETRY_TIMES = 2;
     private static final long DEFAULT_RETRY_BACKOFF_MILLIS = 1000L;
 
+    private String template = "default";
     private String url = "";
     private int queueCapacity = DEFAULT_QUEUE_CAPACITY;
     private int batchSize = DEFAULT_BATCH_SIZE;
@@ -109,6 +110,14 @@ public class AlarmWebhookProperties {
                 ? retryBackoffMillis
                 : DEFAULT_RETRY_BACKOFF_MILLIS;
         return Math.min(normalized, 60_000L);
+    }
+
+    public String getTemplate() {
+        return template;
+    }
+
+    public void setTemplate(String template) {
+        this.template = template;
     }
 
     public String getUrl() {

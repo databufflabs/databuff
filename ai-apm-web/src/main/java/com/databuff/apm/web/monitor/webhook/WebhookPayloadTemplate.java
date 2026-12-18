@@ -4,10 +4,8 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Payload renderer for webhook delivery. There is exactly one built-in delivery shape:
- * every POST — 1 alert or N — carries the batch
- * envelope {@code {"batchId","count","events":[...]}}; {@link #render} is its only
- * rendering entry.
+ * Renders a batch as either the default envelope with {@code batchId}, {@code count}
+ * and {@code events}, or a Feishu text message with {@code msg_type} and {@code content}.
  */
 public interface WebhookPayloadTemplate {
 
@@ -17,10 +15,6 @@ public interface WebhookPayloadTemplate {
     /** Human-readable template name for config UIs. */
     String name();
 
-    /**
-     * Renders the constant batch-envelope body for one POST: {@code count} is
-     * {@code alertPayloads.size()} (a single alert is just the {@code count == 1} case),
-     * {@code events} carries the assembled unified alert payloads.
-     */
+    /** Renders one POST body from the assembled alerts in delivery order. */
     Map<String, Object> render(String batchId, List<Map<String, Object>> alertPayloads);
 }
