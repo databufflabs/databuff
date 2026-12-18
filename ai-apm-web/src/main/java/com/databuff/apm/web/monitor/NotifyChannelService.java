@@ -3,9 +3,11 @@ package com.databuff.apm.web.monitor;
 import com.databuff.apm.web.config.AlarmWebhookProperties;
 import com.databuff.apm.web.monitor.pipeline.EventRecord;
 import com.databuff.apm.web.monitor.webhook.DefaultWebhookPayloadTemplate;
+import com.databuff.apm.web.monitor.webhook.FeishuWebhookPayloadTemplate;
 import com.databuff.apm.web.monitor.webhook.WebhookAlertAssembler;
 import com.databuff.apm.web.monitor.webhook.WebhookAlertQueue;
 import com.databuff.apm.web.monitor.webhook.WebhookDeliveryClient;
+import com.databuff.apm.web.monitor.webhook.WebhookPayloadTemplate;
 import com.databuff.apm.web.monitor.webhook.WebhookSendRecord;
 import com.databuff.apm.web.monitor.webhook.WebhookSendRecordStore;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,8 +35,9 @@ public class NotifyChannelService {
     private final AlarmWebhookProperties properties;
     private final MonitorRecordIdGenerator idGenerator;
     private final WebhookAlertAssembler assembler;
-    private final DefaultWebhookPayloadTemplate template = new DefaultWebhookPayloadTemplate();
-    private final WebhookDeliveryClient deliveryClient = new WebhookDeliveryClient();
+    private final WebhookPayloadTemplate template;
+    private final String receiver;
+    private final WebhookDeliveryClient deliveryClient;
     private final WebhookSendRecordStore sendRecords = new WebhookSendRecordStore(SEND_RECORD_CAPACITY);
     private final WebhookAlertQueue queue;
 
@@ -45,6 +48,15 @@ public class NotifyChannelService {
         this.properties = properties;
         this.idGenerator = idGenerator;
         this.assembler = assembler;
+        this.template = switch (properties.getTemplate()) {
+            case DefaultWebhookPayloadTemplate.ID -> new DefaultWebhookPayloadTemplate();
+            case FeishuWebhookPayloadTemplate.ID -> new FeishuWebhookPayloadTemplate();
+            default -> throw new IllegalArgumentException(
+                    "apm.alarm.webhook.template must be default or feishu");
+        };
+        boolean feishu = template instanceof FeishuWebhookPayloadTemplate;
+        this.deliveryClient = new WebhookDeliveryClient(feishu);
+        this.receiver = feishu ? "Feishu [redacted]" : properties.url();
         this.queue = properties.enabled()
                 ? new WebhookAlertQueue(
                         properties.queueCapacity(), properties.batchSize(), this::deliverBatch)
@@ -103,7 +115,7 @@ public class NotifyChannelService {
             json = MAPPER.writeValueAsString(template.render(batchId, alerts));
         } catch (Exception e) {
             log.warn("Alarm webhook payload serialization failed: {}", e.toString());
-            sendRecords.append(WebhookSendRecord.of(batchId, properties.url(), template.id(),
+            sendRecords.append(WebhookSendRecord.of(batchId, receiver, template.id(),
                     alerts.size(), false, 0, -1, "payload serialization failed: " + e, 0, alerts));
             return;
         }
@@ -128,7 +140,7 @@ public class NotifyChannelService {
         if (result == null) {
             result = new WebhookDeliveryClient.DeliveryResult(false, -1, "delivery interrupted", 0);
         }
-        sendRecords.append(WebhookSendRecord.of(batchId, properties.url(), template.id(),
+        sendRecords.append(WebhookSendRecord.of(batchId, receiver, template.id(),
                 alerts.size(), result.success(), attempts, result.statusCode(), result.error(),
                 System.currentTimeMillis() - startedAt, alerts));
         if (!result.success()) {

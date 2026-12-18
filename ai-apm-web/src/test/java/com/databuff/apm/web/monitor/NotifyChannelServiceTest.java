@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -16,10 +17,123 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class NotifyChannelServiceTest {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    @Test
+    void rejectsUnsupportedTemplateAtStartup() {
+        AlarmWebhookProperties properties = new AlarmWebhookProperties();
+        properties.setTemplate("unsupported");
+        assertThatThrownBy(() -> service(properties)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("apm.alarm.webhook.template");
+    }
+
+    @Test
+    void feishuRetriesUntilAcceptedAndRedactsReceiver() throws Exception {
+        List<String> ids = new CopyOnWriteArrayList<>();
+        AtomicReference<String> body = new AtomicReference<>();
+        AtomicReference<String> path = new AtomicReference<>();
+        com.sun.net.httpserver.HttpServer server = server(exchange -> {
+            ids.add(exchange.getRequestHeaders().getFirst("X-BuffOps-Delivery-Id"));
+            path.set(exchange.getRequestURI().getPath());
+            body.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            byte[] response = MAPPER.writeValueAsBytes(Map.of("code", ids.size() == 1 ? 9499 : 0));
+            exchange.sendResponseHeaders(200, response.length);
+            exchange.getResponseBody().write(response);
+        });
+        AlarmWebhookProperties properties = properties(url(server) + "/bot-secret", 2);
+        properties.setTemplate("feishu");
+        NotifyChannelService service = service(properties);
+        try {
+            service.notifyAlert(alarm("A1"), event("E1"));
+            assertThat(service.awaitBatchIdle()).isTrue();
+            WebhookSendRecord record = service.recentSendRecords(1).get(0);
+            assertThat(record.success()).isTrue();
+            assertThat(record.templateId()).isEqualTo("feishu");
+            assertThat(record.attempts()).isEqualTo(2);
+            assertThat(record.url()).doesNotContain("bot-secret");
+            assertThat(path.get()).isEqualTo("/hook/bot-secret");
+            assertThat(ids).containsExactly(record.batchId(), record.batchId());
+            assertThat(MAPPER.readTree(body.get()).path("msg_type").asText()).isEqualTo("text");
+            assertThat(MAPPER.readTree(body.get()).at("/content/text").asText())
+                    .contains("[DataBuff] [firing] [medium]", "Service: demo", "demo alarm", "Time: ");
+        } finally {
+            service.close();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void feishuRecordsApplicationFailureAfterRetriesWithoutEchoingSecrets() throws Exception {
+        AtomicInteger hits = new AtomicInteger();
+        com.sun.net.httpserver.HttpServer server = server(exchange -> {
+            hits.incrementAndGet();
+            byte[] response = MAPPER.writeValueAsBytes(Map.of("code", 19024, "msg", "bot-secret"));
+            exchange.sendResponseHeaders(200, response.length);
+            exchange.getResponseBody().write(response);
+        });
+        AlarmWebhookProperties properties = properties(url(server) + "/bot-secret", 2);
+        properties.setTemplate("feishu");
+        NotifyChannelService service = service(properties);
+        try {
+            service.notifyAlert(alarm("A2"));
+            assertThat(service.awaitBatchIdle()).isTrue();
+            WebhookSendRecord record = service.recentSendRecords(1).get(0);
+            assertThat(hits.get()).isEqualTo(3);
+            assertThat(record.success()).isFalse();
+            assertThat(record.statusCode()).isEqualTo(200);
+            assertThat(record.error()).contains("19024");
+            assertThat(record.toString()).doesNotContain("bot-secret");
+        } finally {
+            service.close();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void feishuRequiresBothHttpSuccessAndAValidCode() throws Exception {
+        List<String> responses = List.of("{\"code\":0}", "invalid", "{}", "{\"code\":false}");
+        AtomicInteger hits = new AtomicInteger();
+        com.sun.net.httpserver.HttpServer server = server(exchange -> {
+            int index = hits.getAndIncrement();
+            byte[] response = responses.get(index).getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(index == 0 ? 500 : 200, response.length);
+            exchange.getResponseBody().write(response);
+        });
+        AlarmWebhookProperties properties = properties(url(server), responses.size() - 1);
+        properties.setTemplate("feishu");
+        NotifyChannelService service = service(properties);
+        try {
+            service.notifyAlert(alarm("A4"));
+            assertThat(service.awaitBatchIdle()).isTrue();
+            assertThat(hits.get()).isEqualTo(responses.size());
+            WebhookSendRecord record = service.recentSendRecords(1).get(0);
+            assertThat(record.success()).isFalse();
+            assertThat(record.error()).isEqualTo("Invalid Feishu response");
+        } finally {
+            service.close();
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void malformedFeishuUrlDoesNotLeakInTransportError() throws Exception {
+        AlarmWebhookProperties properties = properties("https://example.invalid/hook/bot-secret bad", 0);
+        properties.setTemplate("feishu");
+        NotifyChannelService service = service(properties);
+        try {
+            service.notifyAlert(alarm("A3"));
+            assertThat(service.awaitBatchIdle()).isTrue();
+            WebhookSendRecord record = service.recentSendRecords(1).get(0);
+            assertThat(record.success()).isFalse();
+            assertThat(record.toString()).doesNotContain("bot-secret");
+        } finally {
+            service.close();
+        }
+    }
 
     @Test
     void blankUrlDisablesWebhookWithoutStartingDelivery() throws Exception {
